@@ -1,11 +1,11 @@
 # Mini BitTorrent Client (C)
 
 A from-scratch, download-only BitTorrent client for a single-file torrent.
-Built as a backend portfolio project — no external torrent or crypto
-libraries, just sockets, a hand-written bencode parser, a hand-written
-SHA-1, and the wire protocol.
+Built as a backend portfolio project — no external torrent, crypto, or
+HTTP libraries, just sockets, a hand-written bencode parser, a
+hand-written SHA-1, and the wire protocol.
 
-## Status: Milestone 2 — Torrent File Parsing ✅
+## Status: Milestone 3 — Tracker Communication ✅
 
 ### Milestone 1 — Bencode Decoder ✅
 - `src/bencode.h` / `src/bencode.c` — parses integers, byte strings, lists,
@@ -35,12 +35,46 @@ SHA-1, and the wire protocol.
 - `tools/bendump.c` — the old Milestone 1 raw-bencode dump utility,
   kept as a standalone debug tool for inspecting arbitrary bencoded files
 
+### Milestone 3 — Tracker Communication ✅
+- `src/tracker.h` / `src/tracker.c` — an HTTP client built directly on
+  raw TCP sockets (`getaddrinfo`/`socket`/`connect`/`send`/`recv`), with
+  no `libcurl` or other HTTP library dependency
+  - `url_encode_bytes()` — percent-encodes `info_hash`/`peer_id`, which
+    are raw 20-byte binary values, not text
+  - `tracker_build_announce_url()` — builds the GET URL with all
+    required query params (`info_hash`, `peer_id`, `port`, `uploaded`,
+    `downloaded`, `left`, `compact=1`); correctly appends to an
+    announce URL that already has its own query string (some trackers
+    embed a passkey this way)
+  - `tracker_parse_response()` — parses the bencoded tracker reply into
+    a peer list, handling the compact format (6 bytes per peer: 4-byte
+    IP + 2-byte port) and surfacing an explicit `failure reason` if the
+    tracker sends one; non-compact (list-of-dicts) peer lists are
+    detected and rejected as out of scope
+  - `tracker_announce()` — ties it together: build URL → connect →
+    send GET → read until the tracker closes the connection → split
+    HTTP headers from body → parse; only plain `http://` is supported
+    (no TLS)
+- `tests/test_tracker.c` — 35 assertions covering URL encoding, URL
+  building (including the existing-query-string case), and response
+  parsing (success, failure reason, missing/malformed/non-compact
+  peers, empty peer list)
+- `tests/test_tracker_live.c` + `tests/fake_tracker.py` +
+  `tests/run_tracker_integration_test.sh` — a genuine end-to-end
+  integration test: a small Python server plays a fake tracker over
+  loopback, and the *actual* `tracker_announce()` socket code connects
+  to it, sends a real HTTP GET, and parses a real HTTP response back
+  into the expected peer list. Run with `make test-integration`
+  (kept separate from `make test` since it needs Python and working
+  loopback networking, which not every environment provides)
+
 ## Build & run
 
 ```
-make            # builds build/bt-client and build/bendump
-make test       # builds and runs all three test suites
-make clean      # removes build artifacts
+make                  # builds build/bt-client and build/bendump
+make test             # builds and runs all unit test suites
+make test-integration # live loopback round-trip test for tracker.c
+make clean             # removes build artifacts
 ```
 
 ```
@@ -50,7 +84,6 @@ make clean      # removes build artifacts
 
 ## Coming up
 
-- Milestone 3: tracker HTTP GET + peer list
 - Milestone 4: peer handshake
 - Milestone 5: wire protocol messages
 - Milestone 6: single piece download + hash verification
@@ -59,5 +92,5 @@ make clean      # removes build artifacts
 
 ## Out of scope
 
-Seeding/uploading, DHT, magnet links, multi-file torrents — noted as
-future work rather than implemented.
+Seeding/uploading, DHT, magnet links, multi-file torrents, HTTPS
+trackers (TLS) — noted as future work rather than implemented.
