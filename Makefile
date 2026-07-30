@@ -1,24 +1,25 @@
 CC      := cc
-CFLAGS  := -std=c11 -Wall -Wextra -Wpedantic -g -O0
+CFLAGS  := -std=c11 -Wall -Wextra -Wpedantic -g -O0 -Isrc
 SRC_DIR := src
+TOOLS_DIR := tools
 TEST_DIR:= tests
 BUILD_DIR := build
 
-# All source files except main.c go into the shared "core" object set,
-# so both the main binary and the test binary can link against them.
+# All src/*.c except main.c form the shared "core" object set, linked
+# into the main client, the debug tool, and every test binary.
 CORE_SRCS := $(filter-out $(SRC_DIR)/main.c,$(wildcard $(SRC_DIR)/*.c))
 CORE_OBJS := $(patsubst $(SRC_DIR)/%.c,$(BUILD_DIR)/%.o,$(CORE_SRCS))
 
 .PHONY: all test clean
 
-all: $(BUILD_DIR)/bt-client
+all: $(BUILD_DIR)/bt-client $(BUILD_DIR)/bendump
 
-# --- main binary -----------------------------------------------------------
+# --- main client -------------------------------------------------------
 
 $(BUILD_DIR)/bt-client: $(BUILD_DIR)/main.o $(CORE_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^
 
-$(BUILD_DIR)/main.o: $(SRC_DIR)/main.c $(SRC_DIR)/bencode.h | $(BUILD_DIR)
+$(BUILD_DIR)/main.o: $(SRC_DIR)/main.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(BUILD_DIR)/%.o: $(SRC_DIR)/%.c $(SRC_DIR)/%.h | $(BUILD_DIR)
@@ -27,15 +28,28 @@ $(BUILD_DIR)/%.o: $(SRC_DIR)/%.c $(SRC_DIR)/%.h | $(BUILD_DIR)
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
-# --- tests -------------------------------------------------------------
+# --- debug tool ----------------------------------------------------------
 
-test: $(BUILD_DIR)/test_bencode
-	$(BUILD_DIR)/test_bencode
+$(BUILD_DIR)/bendump: $(TOOLS_DIR)/bendump.c $(BUILD_DIR)/bencode.o | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -o $@ $(TOOLS_DIR)/bendump.c $(BUILD_DIR)/bencode.o
 
-$(BUILD_DIR)/test_bencode: $(TEST_DIR)/test_bencode.c $(CORE_OBJS) | $(BUILD_DIR)
-	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_bencode.c $(CORE_OBJS)
+# --- tests -----------------------------------------------------------------
 
-# --- housekeeping --------------------------------------------------------
+test: $(BUILD_DIR)/test_bencode $(BUILD_DIR)/test_sha1 $(BUILD_DIR)/test_torrent
+	@echo "--- bencode ---"; $(BUILD_DIR)/test_bencode
+	@echo "--- sha1 ---";     $(BUILD_DIR)/test_sha1
+	@echo "--- torrent ---";  $(BUILD_DIR)/test_torrent
+
+$(BUILD_DIR)/test_bencode: $(TEST_DIR)/test_bencode.c $(BUILD_DIR)/bencode.o | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_bencode.c $(BUILD_DIR)/bencode.o
+
+$(BUILD_DIR)/test_sha1: $(TEST_DIR)/test_sha1.c $(BUILD_DIR)/sha1.o | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_sha1.c $(BUILD_DIR)/sha1.o
+
+$(BUILD_DIR)/test_torrent: $(TEST_DIR)/test_torrent.c $(CORE_OBJS) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_torrent.c $(CORE_OBJS)
+
+# --- housekeeping ----------------------------------------------------------
 
 clean:
 	rm -rf $(BUILD_DIR)
