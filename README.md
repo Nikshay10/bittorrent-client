@@ -5,7 +5,7 @@ Built as a backend portfolio project — no external torrent, crypto, or
 HTTP libraries, just sockets, a hand-written bencode parser, a
 hand-written SHA-1, and the wire protocol.
 
-## Status: Milestone 3 — Tracker Communication ✅
+## Status: Milestone 4 — Peer Handshake ✅
 
 ### Milestone 1 — Bencode Decoder ✅
 - `src/bencode.h` / `src/bencode.c` — parses integers, byte strings, lists,
@@ -64,17 +64,40 @@ hand-written SHA-1, and the wire protocol.
   integration test: a small Python server plays a fake tracker over
   loopback, and the *actual* `tracker_announce()` socket code connects
   to it, sends a real HTTP GET, and parses a real HTTP response back
-  into the expected peer list. Run with `make test-integration`
-  (kept separate from `make test` since it needs Python and working
-  loopback networking, which not every environment provides)
+  into the expected peer list.
+
+### Milestone 4 — Peer Handshake ✅
+- `src/peer.h` / `src/peer.c`:
+  - `handshake_build()` / `handshake_parse()` — construct and validate
+    the 68-byte wire-protocol handshake (`pstrlen` + `"BitTorrent
+    protocol"` + 8 reserved bytes + `info_hash` + `peer_id`); rejects a
+    wrong `pstrlen`, a corrupted protocol string, or an `info_hash`
+    that doesn't match ours (meaning the peer is serving a different
+    torrent)
+  - `peer_connect_and_handshake()` — connects to a peer and performs
+    the full exchange. Uses a **non-blocking connect with a
+    `select()`-based timeout** rather than a plain blocking `connect()`:
+    tracker peer lists routinely include dead or unreachable peers, and
+    a blocking connect can hang for minutes on those. Also sets
+    `SO_RCVTIMEO`/`SO_SNDTIMEO` so a peer that goes silent mid-handshake
+    doesn't hang the client either.
+- `tests/test_peer.c` — 14 assertions on the handshake byte layout and
+  validation logic (round-trip, wrong `pstrlen`, corrupted protocol
+  string, mismatched `info_hash`)
+- `tests/test_peer_live.c` + `tests/fake_peer.py` +
+  `tests/run_peer_integration_test.sh` — a real end-to-end test: a
+  small Python peer accepts a connection over loopback, and the
+  *actual* `peer_connect_and_handshake()` socket code connects to it,
+  sends a real handshake, reads a real one back, and correctly
+  extracts the remote peer's id.
 
 ## Build & run
 
 ```
 make                  # builds build/bt-client and build/bendump
 make test             # builds and runs all unit test suites
-make test-integration # live loopback round-trip test for tracker.c
-make clean             # removes build artifacts
+make test-integration # live loopback round-trip tests (tracker + peer)
+make clean            # removes build artifacts
 ```
 
 ```
@@ -84,8 +107,7 @@ make clean             # removes build artifacts
 
 ## Coming up
 
-- Milestone 4: peer handshake
-- Milestone 5: wire protocol messages
+- Milestone 5: wire protocol messages (choke/unchoke/interested/have/bitfield/request/piece)
 - Milestone 6: single piece download + hash verification
 - Milestone 7: full multi-peer download (pthreads)
 - Milestone 8: polish, progress output, demo
@@ -93,4 +115,5 @@ make clean             # removes build artifacts
 ## Out of scope
 
 Seeding/uploading, DHT, magnet links, multi-file torrents, HTTPS
-trackers (TLS) — noted as future work rather than implemented.
+trackers (TLS), IPv6 peers — noted as future work rather than
+implemented.

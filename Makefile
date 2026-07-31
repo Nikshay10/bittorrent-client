@@ -35,11 +35,12 @@ $(BUILD_DIR)/bendump: $(TOOLS_DIR)/bendump.c $(BUILD_DIR)/bencode.o | $(BUILD_DI
 
 # --- tests -----------------------------------------------------------------
 
-test: $(BUILD_DIR)/test_bencode $(BUILD_DIR)/test_sha1 $(BUILD_DIR)/test_torrent $(BUILD_DIR)/test_tracker
+test: $(BUILD_DIR)/test_bencode $(BUILD_DIR)/test_sha1 $(BUILD_DIR)/test_torrent $(BUILD_DIR)/test_tracker $(BUILD_DIR)/test_peer
 	@echo "--- bencode ---"; $(BUILD_DIR)/test_bencode
 	@echo "--- sha1 ---";     $(BUILD_DIR)/test_sha1
 	@echo "--- torrent ---";  $(BUILD_DIR)/test_torrent
 	@echo "--- tracker ---";  $(BUILD_DIR)/test_tracker
+	@echo "--- peer ---";     $(BUILD_DIR)/test_peer
 
 $(BUILD_DIR)/test_bencode: $(TEST_DIR)/test_bencode.c $(BUILD_DIR)/bencode.o | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_bencode.c $(BUILD_DIR)/bencode.o
@@ -56,12 +57,19 @@ $(BUILD_DIR)/test_tracker: $(TEST_DIR)/test_tracker.c $(CORE_OBJS) | $(BUILD_DIR
 $(BUILD_DIR)/test_tracker_live: $(TEST_DIR)/test_tracker_live.c $(CORE_OBJS) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_tracker_live.c $(CORE_OBJS)
 
-# Real end-to-end test: starts a fake tracker over loopback and runs the
-# actual socket/HTTP client in tracker.c against it. Separate from
-# `test` because it needs python3 and working loopback networking,
+$(BUILD_DIR)/test_peer: $(TEST_DIR)/test_peer.c $(CORE_OBJS) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_peer.c $(CORE_OBJS)
+
+$(BUILD_DIR)/test_peer_live: $(TEST_DIR)/test_peer_live.c $(CORE_OBJS) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_peer_live.c $(CORE_OBJS)
+
+# Real end-to-end tests: start a fake tracker/peer over loopback and run
+# the actual socket code in tracker.c/peer.c against them. Separate from
+# `test` because they need python3 and working loopback networking,
 # which not every environment provides.
-test-integration: $(BUILD_DIR)/test_tracker_live
+test-integration: $(BUILD_DIR)/test_tracker_live $(BUILD_DIR)/test_peer_live
 	./tests/run_tracker_integration_test.sh
+	./tests/run_peer_integration_test.sh
 
 # --- housekeeping ----------------------------------------------------------
 
