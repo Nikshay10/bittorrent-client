@@ -1,16 +1,18 @@
 #include "../src/peer.h"
 #include "../src/torrent.h"
 #include "../src/tracker.h"
+#include "../src/piece.h"
+#include "../src/sha1.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 /*
- * Exercises the *actual* socket code in peer_connect_and_handshake():
- * a real non-blocking connect, a real handshake sent over the wire, and
- * a real handshake read back and parsed. Meant to run against
- * tests/fake_peer.py over loopback -- see
+ * Exercises the *actual* socket code in peer.c/piece.c against a real
+ * fake peer over loopback (tests/fake_peer.py): a real non-blocking
+ * connect, a real handshake, the choke/interest exchange, and finally
+ * downloading and verifying a real two-block piece. See
  * tests/run_peer_integration_test.sh, which drives both sides.
  *
  * Usage: test_peer_live <port>
@@ -72,13 +74,43 @@ int main(int argc, char **argv) {
             fprintf(stderr, "FAIL: state flags inconsistent after unchoke\n");
             ok = 0;
         }
+
+        /* Milestone 6: download a real 20000-byte (two-block) piece
+         * from the fake peer over this same live TCP connection, and
+         * verify both the reconstructed bytes and the hash check. */
+        const size_t piece_len = 20000;
+        unsigned char *expected_data = malloc(piece_len);
+        for (size_t i = 0; i < piece_len; i++) {
+            expected_data[i] = (unsigned char)((i * 37 + 11) & 0xFF);
+        }
+        unsigned char expected_hash[20];
+        sha1_hash(expected_data, piece_len, expected_hash);
+
+        unsigned char *piece_buf = malloc(piece_len);
+        const char *piece_err = NULL;
+        int piece_ok = piece_download(conn, 0, (uint32_t)piece_len, expected_hash,
+                                       piece_buf, &piece_err);
+
+        if (!piece_ok) {
+            fprintf(stderr, "FAIL: piece_download failed: %s\n",
+                    piece_err ? piece_err : "unknown error");
+            ok = 0;
+        } else if (memcmp(piece_buf, expected_data, piece_len) != 0) {
+            fprintf(stderr, "FAIL: downloaded piece content does not match expected pattern\n");
+            ok = 0;
+        } else {
+            printf("piece_download: verified %zu bytes, hash matched\n", piece_len);
+        }
+
+        free(expected_data);
+        free(piece_buf);
     }
 
     peer_conn_close(conn);
 
     if (ok) {
-        printf("PASS: live peer_connect_and_handshake() + peer_wait_for_unchoke() "
-               "round trip matched expected peer_id and unchoke state\n");
+        printf("PASS: live handshake + unchoke + piece_download round trip "
+               "matched expected peer_id, unchoke state, and piece content\n");
     }
     return ok ? 0 : 1;
 }

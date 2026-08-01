@@ -67,6 +67,15 @@ peer_conn_t *peer_connect_and_handshake(const peer_t *p,
 void peer_conn_close(peer_conn_t *conn);
 
 /*
+ * Update conn's choke/interest flags based on a received message (for
+ * MSG_CHOKE / MSG_UNCHOKE / MSG_INTERESTED / MSG_NOT_INTERESTED; a
+ * no-op for any other message type). Does not free `msg` -- the caller
+ * still owns it. Shared by peer_wait_for_unchoke() and piece_download()
+ * so both stay consistent about how state gets updated.
+ */
+void peer_apply_message_state(peer_conn_t *conn, const message_t *msg);
+
+/*
  * Send 'interested' to the peer, then read and process incoming
  * messages -- updating conn's choke/interest state as they arrive --
  * until either the peer unchokes us or `max_messages` messages have

@@ -5,7 +5,7 @@ Built as a backend portfolio project — no external torrent, crypto, or
 HTTP libraries, just sockets, a hand-written bencode parser, a
 hand-written SHA-1, and the wire protocol.
 
-## Status: Milestone 5 — Wire Protocol Messages ✅
+## Status: Milestone 6 — Single Piece Download ✅
 
 ### Milestone 1 — Bencode Decoder ✅
 - `src/bencode.h` / `src/bencode.c` — parses integers, byte strings, lists,
@@ -134,12 +134,42 @@ hand-written SHA-1, and the wire protocol.
   handshake, and the C client calls the real `peer_wait_for_unchoke()`
   over the live TCP connection and checks the resulting state
 
+### Milestone 6 — Single Piece Download ✅
+- `src/piece.h` / `src/piece.c` — `piece_download()`: requests each
+  16 KiB block of a piece in turn from an already-unchoked peer
+  (sequential, no pipelining/endgame — that's explicitly out of scope),
+  reassembles the blocks into a caller-provided buffer, and verifies
+  the result against the piece's expected SHA-1 hash. Refuses to start
+  if the peer is currently choking us; treats the peer choking us
+  *mid*-download as a hard stop rather than silently hanging; ignores
+  a stale or mismatched `piece` message (wrong index/offset/length)
+  instead of failing, since a slow/duplicate response from an earlier
+  request shouldn't break the download.
+- Refactored `peer_wait_for_unchoke()`'s state-update logic out into
+  `peer_apply_message_state()` so `piece_download()` can share it
+  instead of duplicating the choke/unchoke/interested bookkeeping.
+- `tests/test_piece.c` — 16 assertions via `socketpair()`: a full
+  two-block download with unrelated messages interleaved (also checks
+  the *exact* `request` messages sent, not just the end result), a
+  detected hash mismatch, refusing to start while choked, a hard
+  failure when the peer chokes mid-download, and correctly ignoring a
+  stale block for the wrong piece index before accepting the real one.
+- `tests/test_peer_live.c` / `tests/fake_peer.py` extended again: the
+  fake peer now actually serves a real two-block (20000-byte) piece in
+  response to real `request` messages, and the C client downloads and
+  hash-verifies it over the live TCP connection. Building this caught
+  a real bug in the test harness itself — the fake peer wasn't reading
+  the client's `interested` message before replying, so it later
+  misread that leftover message as the first `request` and failed.
+  Fixed by having the fake peer actually drain that message first, the
+  way a real peer implementation would.
+
 ## Build & run
 
 ```
 make                  # builds build/bt-client and build/bendump
 make test             # builds and runs all unit test suites
-make test-integration # live loopback round-trip tests (tracker + peer + unchoke)
+make test-integration # live loopback round-trip: tracker, handshake, unchoke, piece download
 make clean            # removes build artifacts
 ```
 
@@ -150,12 +180,11 @@ make clean            # removes build artifacts
 
 ## Coming up
 
-- Milestone 6: single piece download (request 16 KiB blocks, reassemble, verify SHA-1) + hash verification
-- Milestone 7: full multi-peer download (pthreads)
+- Milestone 7: full multi-peer download (pthreads), piece-manager with a shared bitfield, writing completed pieces to the correct file offset
 - Milestone 8: polish, progress output, demo
 
 ## Out of scope
 
 Seeding/uploading, DHT, magnet links, multi-file torrents, HTTPS
-trackers (TLS), IPv6 peers — noted as future work rather than
-implemented.
+trackers (TLS), IPv6 peers, block pipelining/endgame mode — noted as
+future work rather than implemented.

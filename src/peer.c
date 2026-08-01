@@ -198,6 +198,16 @@ void peer_conn_close(peer_conn_t *conn) {
     free(conn);
 }
 
+void peer_apply_message_state(peer_conn_t *conn, const message_t *msg) {
+    switch (msg->id) {
+        case MSG_CHOKE:          conn->peer_choking = 1; break;
+        case MSG_UNCHOKE:        conn->peer_choking = 0; break;
+        case MSG_INTERESTED:     conn->peer_interested = 1; break;
+        case MSG_NOT_INTERESTED: conn->peer_interested = 0; break;
+        default: break; /* have/bitfield/request/piece/cancel/keep-alive: no state change here */
+    }
+}
+
 int peer_wait_for_unchoke(peer_conn_t *conn, int max_messages, const char **err) {
     if (message_send_interested(conn->fd) != 0) {
         if (err) *err = "failed to send interested message";
@@ -211,34 +221,13 @@ int peer_wait_for_unchoke(peer_conn_t *conn, int max_messages, const char **err)
             return 0; /* err already set by message_read */
         }
 
-        switch (msg.id) {
-            case MSG_CHOKE:
-                conn->peer_choking = 1;
-                break;
-            case MSG_UNCHOKE:
-                conn->peer_choking = 0;
-                message_free(&msg);
-                return 1;
-            case MSG_INTERESTED:
-                conn->peer_interested = 1;
-                break;
-            case MSG_NOT_INTERESTED:
-                conn->peer_interested = 0;
-                break;
-            case MSG_HAVE:
-            case MSG_BITFIELD:
-            case MSG_REQUEST:
-            case MSG_PIECE:
-            case MSG_CANCEL:
-            case MSG_KEEPALIVE:
-            default:
-                /* Piece availability tracking (have/bitfield) and
-                 * actually serving/requesting blocks belong to later
-                 * milestones -- for now we just consume these so the
-                 * stream stays in sync and keep waiting for unchoke. */
-                break;
-        }
+        peer_apply_message_state(conn, &msg);
+        int was_unchoke = (msg.id == MSG_UNCHOKE);
         message_free(&msg);
+
+        if (was_unchoke) {
+            return 1;
+        }
     }
 
     /* Ran out of patience, not a hard error -- peer may still unchoke
