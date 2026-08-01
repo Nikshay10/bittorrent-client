@@ -56,10 +56,29 @@ int main(int argc, char **argv) {
 
     printf("remote peer_id: %.20s\n", conn->peer_id);
 
+    /* Milestone 5: exercise the choke/interest state machine over the
+     * same real TCP connection. The fake peer sends a bitfield then an
+     * unchoke right after the handshake. */
+    const char *wait_err = NULL;
+    int unchoked = peer_wait_for_unchoke(conn, 10, &wait_err);
+    if (!unchoked) {
+        fprintf(stderr, "FAIL: peer_wait_for_unchoke did not unchoke: %s\n",
+                wait_err ? wait_err : "gave up without unchoke");
+        ok = 0;
+    } else {
+        printf("unchoked: yes (am_interested=%d, peer_choking=%d)\n",
+               conn->am_interested, conn->peer_choking);
+        if (!conn->am_interested || conn->peer_choking) {
+            fprintf(stderr, "FAIL: state flags inconsistent after unchoke\n");
+            ok = 0;
+        }
+    }
+
     peer_conn_close(conn);
 
     if (ok) {
-        printf("PASS: live peer_connect_and_handshake() round trip matched expected peer_id\n");
+        printf("PASS: live peer_connect_and_handshake() + peer_wait_for_unchoke() "
+               "round trip matched expected peer_id and unchoke state\n");
     }
     return ok ? 0 : 1;
 }

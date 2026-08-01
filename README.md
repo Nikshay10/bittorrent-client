@@ -5,7 +5,7 @@ Built as a backend portfolio project — no external torrent, crypto, or
 HTTP libraries, just sockets, a hand-written bencode parser, a
 hand-written SHA-1, and the wire protocol.
 
-## Status: Milestone 4 — Peer Handshake ✅
+## Status: Milestone 5 — Wire Protocol Messages ✅
 
 ### Milestone 1 — Bencode Decoder ✅
 - `src/bencode.h` / `src/bencode.c` — parses integers, byte strings, lists,
@@ -89,14 +89,57 @@ hand-written SHA-1, and the wire protocol.
   small Python peer accepts a connection over loopback, and the
   *actual* `peer_connect_and_handshake()` socket code connects to it,
   sends a real handshake, reads a real one back, and correctly
-  extracts the remote peer's id.
+  extracts the remote peer's id. (Extended in Milestone 5 to also
+  exercise the choke/interest exchange over the same connection.)
+
+### Milestone 5 — Wire Protocol Messages ✅
+- `src/netio.h` / `src/netio.c` — the `send`/`recv` loop helpers used
+  by both `peer.c` and the new `message.c` (pulled out of `peer.c` as a
+  shared module rather than duplicated). Uses `MSG_NOSIGNAL` on sends,
+  since writing to a peer that already closed its side of the
+  connection is routine in a swarm, not exceptional — without it, an
+  unhandled `SIGPIPE` kills the whole process instead of `send()` just
+  returning an error (this was actually caught by a unit test failing
+  with signal 13 before the fix was in place).
+- `src/message.h` / `src/message.c` — length-prefixed message framing:
+  - `message_read()` — reads the 4-byte length prefix, handles the
+    zero-length keep-alive as a distinct case, reads the id byte and
+    payload, and rejects both unrecognized message ids and unreasonably
+    large length prefixes (a sanity ceiling against a malformed/hostile
+    peer forcing a huge allocation)
+  - `message_send()` — builds and sends `choke` / `unchoke` /
+    `interested` / `not interested` / `have` / `bitfield` / `request` /
+    `piece` / `cancel` / keep-alive
+- `src/peer.h` / `src/peer.c` — `peer_conn_t` now carries the four-flag
+  choke/interest state machine (`am_choking`, `am_interested`,
+  `peer_choking`, `peer_interested`), all starting in the
+  choked/not-interested state per the spec. `peer_wait_for_unchoke()`
+  sends `interested` and processes incoming messages — updating state
+  as `choke`/`unchoke`/`interested`/`not interested` arrive, and
+  consuming `have`/`bitfield`/keep-alive without acting on them yet
+  (piece availability tracking is Milestone 6/7 territory) — until
+  either the peer unchokes us or a message-count limit is reached.
+- `tests/test_message.c` — 37 assertions on message framing, using a
+  `socketpair()` as a real connected socket pair without needing actual
+  TCP: round-trips for every payload-bearing message type, keep-alive,
+  rejecting an unrecognized message id, rejecting an oversized length
+  prefix, and reading multiple messages in sequence off the same stream
+- `tests/test_peer_state.c` — 12 assertions on the choke/interest state
+  machine (also via `socketpair()`): unchoke arriving after some
+  unrelated noise, giving up after a message-count limit if never
+  unchoked, tracking the peer's own `interested` flag, and a hard
+  failure when the peer's connection vanishes mid-exchange
+- `tests/test_peer_live.c` / `tests/fake_peer.py` extended: the fake
+  peer now sends a real `bitfield` and `unchoke` right after the
+  handshake, and the C client calls the real `peer_wait_for_unchoke()`
+  over the live TCP connection and checks the resulting state
 
 ## Build & run
 
 ```
 make                  # builds build/bt-client and build/bendump
 make test             # builds and runs all unit test suites
-make test-integration # live loopback round-trip tests (tracker + peer)
+make test-integration # live loopback round-trip tests (tracker + peer + unchoke)
 make clean            # removes build artifacts
 ```
 
@@ -107,8 +150,7 @@ make clean            # removes build artifacts
 
 ## Coming up
 
-- Milestone 5: wire protocol messages (choke/unchoke/interested/have/bitfield/request/piece)
-- Milestone 6: single piece download + hash verification
+- Milestone 6: single piece download (request 16 KiB blocks, reassemble, verify SHA-1) + hash verification
 - Milestone 7: full multi-peer download (pthreads)
 - Milestone 8: polish, progress output, demo
 

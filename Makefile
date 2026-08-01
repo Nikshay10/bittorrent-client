@@ -35,12 +35,14 @@ $(BUILD_DIR)/bendump: $(TOOLS_DIR)/bendump.c $(BUILD_DIR)/bencode.o | $(BUILD_DI
 
 # --- tests -----------------------------------------------------------------
 
-test: $(BUILD_DIR)/test_bencode $(BUILD_DIR)/test_sha1 $(BUILD_DIR)/test_torrent $(BUILD_DIR)/test_tracker $(BUILD_DIR)/test_peer
-	@echo "--- bencode ---"; $(BUILD_DIR)/test_bencode
-	@echo "--- sha1 ---";     $(BUILD_DIR)/test_sha1
-	@echo "--- torrent ---";  $(BUILD_DIR)/test_torrent
-	@echo "--- tracker ---";  $(BUILD_DIR)/test_tracker
-	@echo "--- peer ---";     $(BUILD_DIR)/test_peer
+test: $(BUILD_DIR)/test_bencode $(BUILD_DIR)/test_sha1 $(BUILD_DIR)/test_torrent $(BUILD_DIR)/test_tracker $(BUILD_DIR)/test_peer $(BUILD_DIR)/test_message $(BUILD_DIR)/test_peer_state
+	@echo "--- bencode ---";    $(BUILD_DIR)/test_bencode
+	@echo "--- sha1 ---";       $(BUILD_DIR)/test_sha1
+	@echo "--- torrent ---";    $(BUILD_DIR)/test_torrent
+	@echo "--- tracker ---";    $(BUILD_DIR)/test_tracker
+	@echo "--- peer ---";       $(BUILD_DIR)/test_peer
+	@echo "--- message ---";    $(BUILD_DIR)/test_message
+	@echo "--- peer_state ---"; $(BUILD_DIR)/test_peer_state
 
 $(BUILD_DIR)/test_bencode: $(TEST_DIR)/test_bencode.c $(BUILD_DIR)/bencode.o | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_bencode.c $(BUILD_DIR)/bencode.o
@@ -59,6 +61,12 @@ $(BUILD_DIR)/test_tracker_live: $(TEST_DIR)/test_tracker_live.c $(CORE_OBJS) | $
 
 $(BUILD_DIR)/test_peer: $(TEST_DIR)/test_peer.c $(CORE_OBJS) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_peer.c $(CORE_OBJS)
+
+$(BUILD_DIR)/test_message: $(TEST_DIR)/test_message.c $(CORE_OBJS) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_message.c $(CORE_OBJS)
+
+$(BUILD_DIR)/test_peer_state: $(TEST_DIR)/test_peer_state.c $(CORE_OBJS) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_peer_state.c $(CORE_OBJS)
 
 $(BUILD_DIR)/test_peer_live: $(TEST_DIR)/test_peer_live.c $(CORE_OBJS) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_peer_live.c $(CORE_OBJS)

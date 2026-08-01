@@ -6,15 +6,23 @@
 
 #include "torrent.h"
 #include "tracker.h"
+#include "message.h"
 
 #define HANDSHAKE_LEN 68
 #define PSTR "BitTorrent protocol"
 #define PSTR_LEN 19
 
-/* A connected, handshaken TCP connection to a single peer. */
+/* A connected, handshaken TCP connection to a single peer, plus the
+ * four-flag choke/interest state machine defined by the wire protocol.
+ * Both sides start choked and not interested in each other. */
 typedef struct {
     int fd;                              /* connected socket */
     unsigned char peer_id[PEER_ID_LEN];  /* the *remote* peer's id, from their handshake */
+
+    int am_choking;     /* are we choking them? (starts 1: choked by default) */
+    int am_interested;  /* are we interested in them? (starts 0) */
+    int peer_choking;   /* are they choking us? (starts 1) */
+    int peer_interested; /* are they interested in us? (starts 0) */
 } peer_conn_t;
 
 /*
@@ -57,5 +65,19 @@ peer_conn_t *peer_connect_and_handshake(const peer_t *p,
 
 /* Close the connection and free the peer_conn_t. Safe to call with NULL. */
 void peer_conn_close(peer_conn_t *conn);
+
+/*
+ * Send 'interested' to the peer, then read and process incoming
+ * messages -- updating conn's choke/interest state as they arrive --
+ * until either the peer unchokes us or `max_messages` messages have
+ * been processed without that happening. have/bitfield/keep-alive
+ * messages are consumed but not otherwise acted on (piece availability
+ * tracking belongs to a later milestone).
+ * Returns 1 if the peer unchoked us, 0 otherwise. A hard failure (a
+ * read error, a malformed message) also returns 0 but additionally
+ * sets *err; simply running out of `max_messages` while still choked
+ * returns 0 with *err left untouched.
+ */
+int peer_wait_for_unchoke(peer_conn_t *conn, int max_messages, const char **err);
 
 #endif /* PEER_H */

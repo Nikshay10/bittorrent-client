@@ -47,6 +47,23 @@ print(f"fake_peer: handshake valid = {ok}", file=sys.stderr)
 reply = bytes([19]) + PSTR + (b"\x00" * 8) + INFO_HASH + FAKE_PEER_ID
 conn.sendall(reply)
 
+# After the handshake, send a small bitfield followed by unchoke, so the
+# C client's peer_wait_for_unchoke() has something real to read over an
+# actual TCP connection (not just socketpair, as in the unit tests).
+def bencode_message(msg_id, payload=b""):
+    length = 1 + len(payload)
+    return length.to_bytes(4, "big") + bytes([msg_id]) + payload
+
+bitfield_msg = bencode_message(5, b"\xC0")  # id 5 = bitfield
+unchoke_msg = bencode_message(1)            # id 1 = unchoke, no payload
+
+conn.sendall(bitfield_msg)
+conn.sendall(unchoke_msg)
+
+# give the client a moment to read before we tear the connection down
+import time
+time.sleep(0.2)
+
 conn.close()
 srv.close()
 print("fake_peer: done", file=sys.stderr)

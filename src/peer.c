@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "peer.h"
+#include "netio.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -140,26 +141,6 @@ static int set_io_timeout(int fd, int timeout_sec) {
     return 0;
 }
 
-static int send_all(int fd, const unsigned char *data, size_t len) {
-    size_t sent = 0;
-    while (sent < len) {
-        ssize_t n = send(fd, data + sent, len - sent, 0);
-        if (n <= 0) return -1; /* error or timeout */
-        sent += (size_t)n;
-    }
-    return 0;
-}
-
-static int recv_all(int fd, unsigned char *data, size_t len) {
-    size_t got = 0;
-    while (got < len) {
-        ssize_t n = recv(fd, data + got, len - got, 0);
-        if (n <= 0) return -1; /* 0 = peer closed early, <0 = error/timeout */
-        got += (size_t)n;
-    }
-    return 0;
-}
-
 /* ---- connect + handshake ------------------------------------------------ */
 
 peer_conn_t *peer_connect_and_handshake(const peer_t *p,
@@ -177,14 +158,14 @@ peer_conn_t *peer_connect_and_handshake(const peer_t *p,
 
     unsigned char hs[HANDSHAKE_LEN];
     handshake_build(hs, info_hash, my_peer_id);
-    if (send_all(fd, hs, HANDSHAKE_LEN) < 0) {
+    if (net_send_all(fd, hs, HANDSHAKE_LEN) != 0) {
         if (err) *err = "failed to send handshake to peer";
         close(fd);
         return NULL;
     }
 
     unsigned char resp[HANDSHAKE_LEN];
-    if (recv_all(fd, resp, HANDSHAKE_LEN) < 0) {
+    if (net_recv_all(fd, resp, HANDSHAKE_LEN) != 0) {
         if (err) *err = "failed to receive handshake from peer";
         close(fd);
         return NULL;
@@ -204,6 +185,10 @@ peer_conn_t *peer_connect_and_handshake(const peer_t *p,
     }
     conn->fd = fd;
     memcpy(conn->peer_id, remote_peer_id, PEER_ID_LEN);
+    conn->am_choking = 1;
+    conn->am_interested = 0;
+    conn->peer_choking = 1;
+    conn->peer_interested = 0;
     return conn;
 }
 
@@ -211,4 +196,52 @@ void peer_conn_close(peer_conn_t *conn) {
     if (!conn) return;
     if (conn->fd >= 0) close(conn->fd);
     free(conn);
+}
+
+int peer_wait_for_unchoke(peer_conn_t *conn, int max_messages, const char **err) {
+    if (message_send_interested(conn->fd) != 0) {
+        if (err) *err = "failed to send interested message";
+        return 0;
+    }
+    conn->am_interested = 1;
+
+    for (int i = 0; i < max_messages; i++) {
+        message_t msg;
+        if (!message_read(conn->fd, &msg, err)) {
+            return 0; /* err already set by message_read */
+        }
+
+        switch (msg.id) {
+            case MSG_CHOKE:
+                conn->peer_choking = 1;
+                break;
+            case MSG_UNCHOKE:
+                conn->peer_choking = 0;
+                message_free(&msg);
+                return 1;
+            case MSG_INTERESTED:
+                conn->peer_interested = 1;
+                break;
+            case MSG_NOT_INTERESTED:
+                conn->peer_interested = 0;
+                break;
+            case MSG_HAVE:
+            case MSG_BITFIELD:
+            case MSG_REQUEST:
+            case MSG_PIECE:
+            case MSG_CANCEL:
+            case MSG_KEEPALIVE:
+            default:
+                /* Piece availability tracking (have/bitfield) and
+                 * actually serving/requesting blocks belong to later
+                 * milestones -- for now we just consume these so the
+                 * stream stays in sync and keep waiting for unchoke. */
+                break;
+        }
+        message_free(&msg);
+    }
+
+    /* Ran out of patience, not a hard error -- peer may still unchoke
+     * us later; caller can decide whether to keep waiting or move on. */
+    return 0;
 }
