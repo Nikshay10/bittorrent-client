@@ -26,6 +26,21 @@ static void make_socket_pair(int fds[2]) {
         fprintf(stderr, "socketpair() failed, aborting tests\n");
         exit(1);
     }
+
+    /* Some tests queue up several messages -- including a full 16KB
+     * block -- on one end of the pair before piece_download() ever
+     * starts reading the other end. AF_UNIX stream sockets have a
+     * finite kernel buffer (Linux defaults to ~208KB, but macOS
+     * defaults to just 8KB), so without this, message_send() can
+     * block forever waiting for a reader that hasn't started yet.
+     * Bump both directions well past the largest burst we send
+     * (~20KB) so the test setup never depends on send/recv being
+     * interleaved just right. */
+    int bufsize = 262144; /* 256KB */
+    setsockopt(fds[0], SOL_SOCKET, SO_SNDBUF, &bufsize, sizeof(bufsize));
+    setsockopt(fds[0], SOL_SOCKET, SO_RCVBUF, &bufsize, sizeof(bufsize));
+    setsockopt(fds[1], SOL_SOCKET, SO_SNDBUF, &bufsize, sizeof(bufsize));
+    setsockopt(fds[1], SOL_SOCKET, SO_RCVBUF, &bufsize, sizeof(bufsize));
 }
 
 static peer_conn_t make_unchoked_conn(int fd) {
