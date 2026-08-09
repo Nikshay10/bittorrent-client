@@ -1,5 +1,5 @@
 CC      := cc
-CFLAGS  := -std=c11 -Wall -Wextra -Wpedantic -g -O0 -Isrc
+CFLAGS  := -std=c11 -Wall -Wextra -Wpedantic -g -O0 -Isrc -pthread
 SRC_DIR := src
 TOOLS_DIR := tools
 TEST_DIR:= tests
@@ -35,7 +35,7 @@ $(BUILD_DIR)/bendump: $(TOOLS_DIR)/bendump.c $(BUILD_DIR)/bencode.o | $(BUILD_DI
 
 # --- tests -----------------------------------------------------------------
 
-test: $(BUILD_DIR)/test_bencode $(BUILD_DIR)/test_sha1 $(BUILD_DIR)/test_torrent $(BUILD_DIR)/test_tracker $(BUILD_DIR)/test_peer $(BUILD_DIR)/test_message $(BUILD_DIR)/test_peer_state $(BUILD_DIR)/test_piece
+test: $(BUILD_DIR)/test_bencode $(BUILD_DIR)/test_sha1 $(BUILD_DIR)/test_torrent $(BUILD_DIR)/test_tracker $(BUILD_DIR)/test_peer $(BUILD_DIR)/test_message $(BUILD_DIR)/test_peer_state $(BUILD_DIR)/test_piece $(BUILD_DIR)/test_piecemgr
 	@echo "--- bencode ---";    $(BUILD_DIR)/test_bencode
 	@echo "--- sha1 ---";       $(BUILD_DIR)/test_sha1
 	@echo "--- torrent ---";    $(BUILD_DIR)/test_torrent
@@ -44,6 +44,7 @@ test: $(BUILD_DIR)/test_bencode $(BUILD_DIR)/test_sha1 $(BUILD_DIR)/test_torrent
 	@echo "--- message ---";    $(BUILD_DIR)/test_message
 	@echo "--- peer_state ---"; $(BUILD_DIR)/test_peer_state
 	@echo "--- piece ---";      $(BUILD_DIR)/test_piece
+	@echo "--- piecemgr ---";   $(BUILD_DIR)/test_piecemgr
 
 $(BUILD_DIR)/test_bencode: $(TEST_DIR)/test_bencode.c $(BUILD_DIR)/bencode.o | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_bencode.c $(BUILD_DIR)/bencode.o
@@ -71,6 +72,9 @@ $(BUILD_DIR)/test_peer_state: $(TEST_DIR)/test_peer_state.c $(CORE_OBJS) | $(BUI
 
 $(BUILD_DIR)/test_piece: $(TEST_DIR)/test_piece.c $(CORE_OBJS) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_piece.c $(CORE_OBJS)
+
+$(BUILD_DIR)/test_piecemgr: $(TEST_DIR)/test_piecemgr.c $(CORE_OBJS) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_piecemgr.c $(CORE_OBJS)
 
 $(BUILD_DIR)/test_peer_live: $(TEST_DIR)/test_peer_live.c $(CORE_OBJS) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -o $@ $(TEST_DIR)/test_peer_live.c $(CORE_OBJS)
